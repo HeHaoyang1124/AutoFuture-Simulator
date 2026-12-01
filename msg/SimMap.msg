@@ -1,0 +1,7 @@
+std_msgs/Header header
+
+string hash
+geometry_msgs/Pose start
+geometry_msgs/PoseArray blue_cones
+geometry_msgs/PoseArray yellow_cones
+geometry_msgs/PoseArray big_orange_cones

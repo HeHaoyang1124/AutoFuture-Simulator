@@ -1,0 +1,127 @@
+vehicle_dynamics_node:
+  ros__parameters:
+    map_topic: /map/sim_map
+    max_steer: 0.52
+    mass: 225.0
+    gravity: 9.81
+    yaw_inertia: 116.346
+    wheelbase: 1.60
+    front_weight_ratio: 0.3775
+    axle_width: 1.2
+    tire_B: 3.96
+    tire_C: -2.1072
+    tire_D: 1.8043
+    tire_E: -0.09527
+    aero_downforce: 3.0
+    aero_drag: 1.6
+    acc_min: -10.0
+    acc_max: 5.0
+
+# 雷达仿真（simulator_node 内 LidarSensor，参数前缀 lidar_）：
+#   - 场景：地面 + 地图广播节点发布的蓝/黄锥桶；
+#   - 位姿：/sensor/odom 提供的 world -> base_link 复合本节点配置的相对位姿；
+#   - 输出：/lidar/points（sensor_msgs/PointCloud2，雷达局部坐标，frame_id=rslidar），
+#           以及供 RViz/Foxglove 显示的 /lidar/viz/points（同一份 rslidar 系点云，
+#           reliable keep-last-1 QoS；时间戳为渲染所用位姿的时间戳，可视化端按该
+#           时间戳查 TF 即可还原精确 world 位置）。
+lidar:
+  ros__parameters:
+    # 雷达相对车体质心（base_link）的安装位姿：
+    # 平移 x/y/z（m），欧拉角 roll/pitch/yaw（rad，RPY）
+    relative_x: 0.0
+    relative_y: 0.0
+    relative_z: 0.5
+    relative_roll: 0.0
+    relative_pitch: 0.0
+    relative_yaw: 0.0
+
+    # 扫描参数（AT128P，与原 BetterLidar 插件配置保持一致）
+    hz_samples: 1200
+    vt_samples: 128
+    hz_min_angle: -1.347197551
+    hz_max_angle: 1.347197551
+    vt_min_angle: -0.221657
+    vt_max_angle: 0.221657
+    range_min: 0.1
+    range_max: 1000.0
+    update_rate: 10.0
+    max_intensity: 255.0
+    position_noise_std: 0.01
+    intensity_noise_std: 0.02
+
+    # 话题与坐标系
+    odom_topic: /sensor/odom
+    blue_cones_topic: /map/blue_cones
+    yellow_cones_topic: /map/yellow_cones
+    big_orange_cones_topic: /map/big_orange_cones
+    output_topic: /lidar/points
+
+    viz_topic: /lidar/viz/points
+    frame_id: rslidar
+
+    # 渲染资源（相对路径按 autofuture_sim 安装目录解析）
+    channel_table_file: AT128_channel.lut.exr
+    blue_cone_mesh: models/blue_cone.glb
+    yellow_cone_mesh: models/yellow_cone.glb
+    big_orange_cone_mesh: models/big_orange_cone.glb
+
+    # 地面平面参数（world 系，法向 +Z）
+    ground_size_x: 60.0
+    ground_size_y: 40.0
+    ground_z: 0.0
+    ground_reflectance: 0.3
+
+# 第一人称相机仿真（simulator_node 内 CameraSensor，参数前缀 camera_）：
+#   - 输入：/sensor/odom（Formax world 系车辆位姿，m / rad）；
+#           /map/blue_cones、/map/yellow_cones、/map/big_orange_cones（map_node
+#           发布的锥桶位姿数组，PoseArray，world 系 m，运行时动态同步给渲染器）；
+#   - 渲染：进程内 bgfx（Vulkan 离屏，PBR 沥青地面 + 天空 IBL + 天光/太阳阴影 +
+#           CSM + SSAO + Bloom + ACES，锥桶/地面程序化高保真资产）；
+#   - 坐标：ROS world 直接作为渲染世界（X 前 / Y 左 / Z 上，m），相机位姿叠加
+#           base_link 安装偏移，无需 UE 坐标镜像/原点偏移；
+#   - 输出：/sensor/camera/image（sensor_msgs/Image，rgb8，frame_id=camera_link）；
+#           /sensor/camera/camera_info（由分辨率+FOV 计算的针孔内参）。
+camera_node:
+  ros__parameters:
+    odom_topic: /sensor/odom
+    # 锥桶地图话题（与 map_node 发布话题一致，PoseArray，world 系 m）
+    blue_cones_topic: /map/blue_cones
+    yellow_cones_topic: /map/yellow_cones
+    big_orange_cones_topic: /map/big_orange_cones
+    image_topic: /sensor/camera/image
+    camera_info_topic: /sensor/camera/camera_info
+    frame_id: camera_link
+
+    # 相机内参来源：分辨率 + 水平 FOV
+    image_width: 1920
+    image_height: 1080
+    horizontal_fov_deg: 90.0
+
+    # 相机相对车体质心（base_link）的安装偏移，机体系（x 前 / y 左 / z 上，m）
+    # 车手第一视角：相机置于驾驶舱上方车架顶部（防滚架前缘），向前下方俯视，
+    # 视野内可见车头、前舱与驾驶舱内部。
+    camera_offset_x: 0.10
+    camera_offset_y: 0.0
+    camera_offset_z: 1.25
+    # 相机俯仰角（deg，正值抬头、负值低头），用于车手视角向下看车头
+    camera_pitch_deg: -14.0
+
+    publish_rate_hz: 30.0
+
+    # 高保真沥青路面材质与几何参数（均在启动时生效）
+    # 默认使用纯程序化多尺度角状集料生成器（无外部贴图依赖），也可通过 external_* 指定
+    # 自己的无缝 PBR 贴图（PNG/JPG/TGA/DDS；normal 为 OpenGL +Y 切线空间，roughness 支持
+    # 灰度 R 通道或 ORM 打包 G 通道+R 通道 AO）。贴图仅允许自备有权使用的素材。
+    asphalt_tile_meters: 1.6         # 基础集料贴图对应的实际物理边长（m）
+    asphalt_texture_size: 2048       # 程序化贴图分辨率（512~4096 的 2 的幂）
+    asphalt_seed: 2027               # 程序化随机种子
+    asphalt_parallax_depth_m: 0.003  # 集料宏观纹理深度（m），同时驱动物理法线梯度与 POM 深度
+    asphalt_normal_strength: 1.0     # 法线斜率倍率（1.0 为物理标定值）
+    asphalt_albedo_scale: 1.0        # 干态线性反照率倍率
+    asphalt_roughness_offset: 0.0    # 干态粗糙度偏移（0~1 内截断）
+    asphalt_wetness: 0.9             # 路面湿度 0~1：0 干沥青，~0.7 潮湿水膜/高光，>0.85 出现积水坑反射
+    asphalt_sparkle_strength: 0.5    # 太阳下骨料微面闪点强度（0 关闭，建议 0.5~1.5）
+    asphalt_parallax_enabled: true   # 开启视差遮蔽映射（POM）与集料微自阴影
+    asphalt_external_albedo: ""      # 可选外部 albedo 贴图路径（空=使用程序化）
+    asphalt_external_normal: ""      # 可选外部 normal 贴图路径
+    asphalt_external_roughness: ""   # 可选外部 roughness / ORM 贴图路径
